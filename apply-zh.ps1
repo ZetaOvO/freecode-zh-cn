@@ -4,65 +4,21 @@
 
 $ErrorActionPreference = "Stop"
 
-$distDir = Join-Path $InstallDir "resources\app\dist"
-$backupDir = Join-Path $distDir ".zh-backup"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$patcher = Join-Path $scriptDir "patch-zh.cjs"
 $zhSource = Join-Path $scriptDir "zh-CN.js"
-$mainPatcher = Join-Path $scriptDir "patch-main-menu.cjs"
 
-if (-not (Test-Path $distDir)) {
-  throw "未找到 FreeCode 资源目录: $distDir"
+if (-not (Test-Path $patcher)) {
+  throw "未找到汉化补丁脚本: $patcher"
 }
 if (-not (Test-Path $zhSource)) {
   throw "未找到汉化脚本: $zhSource"
 }
-
-$targets = @(
-  "index.html",
-  "local.html",
-  "cloud.html",
-  "profile-menu.html",
-  "rail-overlay.html",
-  "permission-helper.html"
-)
-
-New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-
-Copy-Item -Path $zhSource -Destination (Join-Path $distDir "zh-CN.js") -Force
-
-$tag = '    <script src="./zh-CN.js"></script>'
-$patchedCount = 0
-
-foreach ($name in $targets) {
-  $file = Join-Path $distDir $name
-  if (-not (Test-Path $file)) { continue }
-
-  $backupFile = Join-Path $backupDir $name
-  if (-not (Test-Path $backupFile)) {
-    Copy-Item -Path $file -Destination $backupFile -Force
-  }
-
-  $content = Get-Content -Path $file -Raw -Encoding UTF8
-  if ($content -match 'src="\./zh-CN\.js"') {
-    Write-Host "[跳过] $name 已注入汉化脚本" -ForegroundColor DarkGray
-    continue
-  }
-
-  if ($content -match '</body>') {
-    $updated = $content -replace '</body>', "$tag
-  </body>"
-    [System.IO.File]::WriteAllText($file, $updated, [System.Text.UTF8Encoding]::new($false))
-    $patchedCount++
-    Write-Host "[完成] 已注入 $name" -ForegroundColor Green
-  }
+if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
+  throw "未找到 Node.js。请先安装 Node.js 并确保 node 在 PATH 中，然后重新运行本脚本。"
 }
 
-if (Test-Path $mainPatcher) {
-  & node $mainPatcher $InstallDir
-  if ($LASTEXITCODE -ne 0) { throw "main.cjs 菜单汉化失败" }
-  Write-Host "[完成] 已汉化原生/右键菜单标签 (main.cjs)" -ForegroundColor Green
+& node $patcher $InstallDir
+if ($LASTEXITCODE -ne 0) {
+  throw "汉化失败（退出码 $LASTEXITCODE）。若提示客户端仍在运行，请先完全退出 FreeCode（包括托盘图标和后台进程）后再重试。"
 }
-
-Write-Host ""
-Write-Host "汉化注入完成（新注入 $patchedCount 个页面）。请完全退出并重新启动 FreeCode 客户端。" -ForegroundColor Cyan
-Write-Host "如需恢复英文原版，请运行: .\restore-en.ps1" -ForegroundColor Gray
